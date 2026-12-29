@@ -15,6 +15,8 @@ namespace Robokassa.NET
     /// </summary>
     public static class RobokassaResultUrl2Validator
     {
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
         /// <summary>
         /// Проверяет компактный JWS и возвращает данные операции для указанного магазина.
         /// </summary>
@@ -23,11 +25,30 @@ namespace Robokassa.NET
         public static RobokassaResultUrl2Notification Validate(string compactJws, X509Certificate2 certificate,
             string expectedShop)
         {
-            if (certificate == null)
-                throw new ArgumentNullException(nameof(certificate));
-
             if (string.IsNullOrWhiteSpace(expectedShop))
                 throw new ArgumentException("Expected Robokassa shop is required.", nameof(expectedShop));
+
+            try
+            {
+                using var payloadJson = JsonDocument.Parse(VerifySignature(compactJws, certificate));
+                return ReadNotification(payloadJson.RootElement, expectedShop);
+            }
+            catch (JsonException)
+            {
+                throw new InvalidCallbackRequest("ResultUrl2 contains invalid JSON.");
+            }
+        }
+
+        /// <summary>
+        /// Проверяет подпись compact JWS и возвращает подписанный текст для собственного разбора.
+        /// Магазин, счёт и сумму нужно проверить перед обработкой уведомления.
+        /// </summary>
+        /// <exception cref="InvalidCallbackRequest">Формат JWS или алгоритм подписи не поддерживается.</exception>
+        /// <exception cref="InvalidSignatureException">Подпись не соответствует доверенному сертификату.</exception>
+        public static string VerifySignature(string compactJws, X509Certificate2 certificate)
+        {
+            if (certificate == null)
+                throw new ArgumentNullException(nameof(certificate));
 
             if (string.IsNullOrWhiteSpace(compactJws))
                 throw new InvalidCallbackRequest("ResultUrl2 JWS is missing.");
@@ -65,11 +86,10 @@ namespace Robokassa.NET
                     !rsa.VerifyData(signedBytes, signature, algorithm, RSASignaturePadding.Pkcs1))
                     throw new InvalidSignatureException();
 
-                using var payloadJson = JsonDocument.Parse(payloadBytes);
-                return ReadNotification(payloadJson.RootElement, expectedShop);
+                return StrictUtf8.GetString(payloadBytes);
             }
             catch (Exception exception) when (exception is JsonException || exception is FormatException ||
-                exception is InvalidOperationException)
+                exception is InvalidOperationException || exception is DecoderFallbackException)
             {
                 throw new InvalidCallbackRequest("ResultUrl2 JWS contains invalid Base64Url or JSON.");
             }

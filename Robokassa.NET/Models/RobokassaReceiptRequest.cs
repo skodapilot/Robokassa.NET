@@ -12,7 +12,10 @@ namespace Robokassa.NET.Models
     /// </summary>
     public class RobokassaReceiptRequest
     {
-        [JsonProperty("sno")] public string Sno { get; set; }
+        /// <summary>
+        /// Система налогообложения. Если не задана, поле не отправляется.
+        /// </summary>
+        [JsonProperty("sno", NullValueHandling = NullValueHandling.Ignore)] public string Sno { get; set; }
 
         [JsonProperty("items")] public IList<ReceiptOrderItem> Items { get; set; }
 
@@ -22,9 +25,20 @@ namespace Robokassa.NET.Models
         [JsonIgnore]
         public decimal TotalPrice => Items.Sum(item => item.Sum);
 
-        public RobokassaReceiptRequest(SnoType snoType, IList<ReceiptOrderItem> items)
+        /// <summary>
+        /// Создаёт чек с указанной системой налогообложения.
+        /// </summary>
+        public RobokassaReceiptRequest(SnoType snoType, IList<ReceiptOrderItem> items) : this(items)
         {
             Sno = snoType.ToSnakeCaseName();
+        }
+
+        /// <summary>
+        /// Создаёт чек без явного указания системы налогообложения.
+        /// </summary>
+        [JsonConstructor]
+        public RobokassaReceiptRequest(IList<ReceiptOrderItem> items)
+        {
             Items = items;
         }
 

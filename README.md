@@ -38,6 +38,12 @@ services.AddRobokassa(shopName, password1, password2,
 
 Конструктор `ReceiptOrderItem` принимает `sum`, итог позиции за всё количество. `ReceiptOrderItem.FromCost` принимает `cost`, цену за единицу, и вычисляет итог умножением на `quantity`. В одном чеке можно использовать оба варианта. Если указаны оба поля, `sum` задаёт итог позиции с учётом скидок. `receipt.TotalPrice` складывает суммы позиций.
 
+Если система налогообложения уже настроена в магазине, `new RobokassaReceiptRequest(items)` формирует чек без поля `sno`. Чтобы передать её в запросе, используйте конструктор с `SnoType`.
+
+Для номеров счетов типа `long` используйте `RobokassaService.GeneratePaymentForm` или `GenerateAuthLink`. Адрес оплаты задаётся через `RobokassaOptions.PaymentEndpoint`. Если указать `SuccessUrl2` и `FailUrl2`, сервис включит эти адреса и выбранный для каждого из них метод (`GET` по умолчанию или `POST`) в запрос и подпись. [Документация переадресации](https://docs.robokassa.ru/ru/notifications-and-redirects.html)
+
+Для собственной формы `RobokassaPaymentSignature.CreateStartSignature` принимает сумму, номер счёта, модификаторы и `Shp_*` в представлении для подписи. При проверке `ResultURL` можно передать исходную строку `InvId` в `RobokassaCallbackValidator.CheckResult`. Для браузерного уведомления `SuccessURL` есть `RobokassaCallbackValidator.CheckSuccess`, который использует пароль № 1.
+
 [Интерфейс оплаты Robokassa](https://docs.robokassa.ru/ru/pay-interface.html) · [Фискализация и формат чека](https://docs.robokassa.ru/ru/fiscalization.html)
 
 ### Пример ASP.NET Core
@@ -68,6 +74,8 @@ var notification = RobokassaResultUrl2Validator.Validate(requestBody, trustedCer
 
 Валидатор проверяет RSA-подпись и идентификатор магазина. Перед сохранением `notification.OpKey` сопоставьте номер счёта, сумму и состояние операции с сохранённым заказом. Подтвердите обработанное уведомление ответом `OK{InvId}`. При ротации сертификата обновите экземпляр `trustedCertificate` в приложении.
 
+При собственном разборе JWS, например для чтения дополнительных подписанных полей, вызовите `VerifySignature(requestBody, trustedCertificate)`. Метод возвращает подписанный текст. Проверку магазина, номера счёта и суммы в таком случае выполняет обработчик.
+
 [Документация ResultUrl2](https://docs.robokassa.ru/ru/notifications-and-redirects.html#дополнительное-оповещение-об-оплате-на-resulturl2)
 
 ### Возвраты
@@ -81,6 +89,8 @@ var status = await refunds.GetStateAsync(requestId, cancellationToken);
 ```
 
 Для частичного возврата укажите `refundSum`. Если требуется фискальный чек возврата, передайте `invoiceItems`. Сохраняйте `requestId` для проверки заявки. Для проверки статуса можно создать `RobokassaRefundClient` только с `HttpClient`. Отказ шлюза, в том числе с HTTP 200, возвращается как `RobokassaRefundException`. При неопределённом исходе POST сверяйте операцию перед повторной отправкой.
+
+Для аудита методами `CreateRefundWithResponseAsync` и `GetStateWithResponseAsync` можно получить HTTP-статус и исходное тело вместе с проверенным результатом. При отказе API тело доступно в `RobokassaRefundException.ResponseBody`. Для собственного окружения адреса создания заявки и проверки статуса можно передать конструктору `RobokassaRefundClient`.
 
 [Документация API возвратов](https://docs.robokassa.ru/ru/refund-api)
 

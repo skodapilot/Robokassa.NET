@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Robokassa.NET.Enums;
@@ -38,22 +37,45 @@ namespace Robokassa.NET
 
         /// <inheritdoc />
         public void CheckResult(string sumString, int invId, string signatureValue,
-            params KeyValuePair<string, string>[] shpParams)
+            params KeyValuePair<string, string>[] shpParams) =>
+            CheckResult(sumString, (long)invId, signatureValue, shpParams);
+
+        /// <summary>
+        /// Проверяет ResultURL для 64-разрядного номера счёта.
+        /// </summary>
+        public void CheckResult(string sumString, long invId, string signatureValue,
+            params KeyValuePair<string, string>[] shpParams) =>
+            CheckResult(sumString, invId.ToString(CultureInfo.InvariantCulture), signatureValue, shpParams);
+
+        /// <summary>
+        /// Проверяет ResultURL со строкой InvId из уведомления, сохраняя исходное представление числа.
+        /// </summary>
+        public void CheckResult(string sumString, string invId, string signatureValue,
+            params KeyValuePair<string, string>[] shpParams) =>
+            CheckCallback(sumString, invId, signatureValue, _secondPassword, _hashAlgorithm, shpParams);
+
+        /// <summary>
+        /// Проверяет подпись SuccessURL с паролем № 1 из настроек магазина.
+        /// </summary>
+        public static void CheckSuccess(RobokassaOptions options, string sumString, string invId,
+            string signatureValue, params KeyValuePair<string, string>[] shpParams)
         {
-            if (invId <= 0 || string.IsNullOrWhiteSpace(sumString))
+            if (options == null)
+                throw new ArgumentNullException(nameof(options));
+            if (string.IsNullOrWhiteSpace(options.Password1))
+                throw new ArgumentException("Robokassa password 1 is not configured.", nameof(options));
+
+            CheckCallback(sumString, invId, signatureValue, options.Password1, options.HashAlgorithm, shpParams);
+        }
+
+        private static void CheckCallback(string sumString, string invId, string signatureValue, string password,
+            RobokassaHashAlgorithm algorithm, IEnumerable<KeyValuePair<string, string>> shpParams)
+        {
+            if (!long.TryParse(invId, NumberStyles.None, CultureInfo.InvariantCulture, out var invoice) ||
+                invoice <= 0 || string.IsNullOrWhiteSpace(sumString))
                 throw new InvalidCallbackRequest("OutSum or InvId is missing or invalid.");
 
-            var invoiceId = invId.ToString(CultureInfo.InvariantCulture);
-            var signatureParts = new List<string> { sumString, invoiceId, _secondPassword };
-
-            if (shpParams != null)
-            {
-                signatureParts.AddRange(shpParams
-                    .OrderBy(parameter => parameter.Key, StringComparer.Ordinal)
-                    .Select(parameter => $"{parameter.Key}={parameter.Value}"));
-            }
-
-            var expected = RobokassaSignatureHash.Compute(string.Join(":", signatureParts), _hashAlgorithm);
+            var expected = RobokassaPaymentSignature.CreateCallbackSignature(sumString, invId, password, algorithm, shpParams);
             if (signatureValue?.Length != expected.Length ||
                 !CryptographicOperations.FixedTimeEquals(
                     Encoding.ASCII.GetBytes(expected),

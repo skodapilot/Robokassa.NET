@@ -3,13 +3,18 @@
     <PropertyGroup>
         <TargetFramework>netcoreapp3.1</TargetFramework>
         <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-        <Title>Robokassa payment</Title>
-        <Authors>oldhowl</Authors>
-        <Description>Robokassa payment implementation (with Robocheki)</Description>
-        <PackageProjectUrl>https://github.com/oldhowl/Robokassa.NET</PackageProjectUrl>
+        <PackageId>skodapilot.Robokassa.NET</PackageId>
         <PackageVersion>1.1.2</PackageVersion>
+        <Title>Robokassa.NET by skodapilot</Title>
+        <Authors>oldhowl;skodapilot</Authors>
+        <Description>.NET library for Robokassa checkout with fiscal receipts, payment notification verification, and refunds.</Description>
+        <PackageProjectUrl>https://github.com/skodapilot/Robokassa.NET</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/skodapilot/Robokassa.NET.git</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
-        <PackageIconUrl>images\icon.png</PackageIconUrl>
+        <PackageTags>robokassa;payments;fiscalization</PackageTags>
     </PropertyGroup>
 
     <ItemGroup>
@@ -18,6 +23,8 @@
     </ItemGroup>
 
     <ItemGroup>
+        <None Include="../LICENSE" Pack="true" PackagePath="" />
+        <None Include="../README.md" Pack="true" PackagePath="" />
         <None Include="images\icon.png" Pack="true" PackagePath="" />
     </ItemGroup>
 </Project>

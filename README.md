@@ -2,14 +2,22 @@
 
 #### Реализация платежей Robokassa с робочеками (фискализацией) на платформе .NET
 
+Идентификатор NuGet-пакета этого форка [oldhowl/Robokassa.NET](https://github.com/oldhowl/Robokassa.NET) — `skodapilot.Robokassa.NET`.
+
+### Установка
+
+```sh
+dotnet add package skodapilot.Robokassa.NET
+```
+
+Если проект использует оригинальный пакет `Robokassa.NET`, замените эту зависимость на пакет форка. В коде используйте пространства имён `Robokassa.NET`.
 
 ### Пример использования
 
-1. Установите пакет `dotnet add package Robokassa.NET`.
-2. Зарегистрируйте сервис через `services.AddRobokassa(shopName, password1, password2, isTestEnv: true)`.
-3. Внедрите `IRobokassaService` и вызовите `GenerateAuthLink` для получения ссылки на оплату.
-4. Реализуйте `ResultURL` и проверьте подпись через `IRobokassaPaymentValidator.CheckResult`. Передайте исходную строку `OutSum` и присутствующие поля `Shp_*`.
-5. Сверьте номер и сумму с сохранённым заказом. Подтвердите оплату один раз и верните `OK{InvId}`. На повторное корректное уведомление верните то же подтверждение.
+1. Зарегистрируйте сервис через `services.AddRobokassa(shopName, password1, password2, isTestEnv: true)`.
+2. Внедрите `IRobokassaService` и вызовите `GenerateAuthLink` для получения ссылки на оплату.
+3. Реализуйте `ResultURL` и проверьте подпись через `IRobokassaPaymentValidator.CheckResult`. Передайте исходную строку `OutSum` и присутствующие поля `Shp_*`.
+4. Сверьте номер и сумму с сохранённым заказом. Подтвердите оплату один раз и верните `OK{InvId}`. На повторное корректное уведомление верните то же подтверждение.
 
 [Документация Robokassa по ResultURL](https://docs.robokassa.ru/ru/notifications-and-redirects.html)
 
@@ -46,7 +54,7 @@ services.AddRobokassa(shopName, password1, password2,
 dotnet run --project Robokassa.NET.Example
 ```
 
-Откройте корневую страницу по HTTPS-адресу из журнала запуска. Кнопка в [примере](Robokassa.NET.Example/Program.cs) отправит POST-форму для тестового заказа № 123 с двумя позициями чека. [Обработчик ResultURL](Robokassa.NET.Example/Controllers/RobokassaTestController.cs) принимает POST-форму. Состояние заказа хранится в памяти одного процесса. В своём магазине сохраняйте состояние в базе данных и подтверждайте уведомление после фиксации транзакции.
+Откройте корневую страницу по HTTPS-адресу из журнала запуска. Кнопка в [примере](https://github.com/skodapilot/Robokassa.NET/blob/master/Robokassa.NET.Example/Program.cs) отправит POST-форму для тестового заказа № 123 с двумя позициями чека. [Обработчик ResultURL](https://github.com/skodapilot/Robokassa.NET/blob/master/Robokassa.NET.Example/Controllers/RobokassaTestController.cs) принимает POST-форму. Состояние заказа хранится в памяти одного процесса. В своём магазине сохраняйте состояние в базе данных и подтверждайте уведомление после фиксации транзакции.
 
 ### ResultUrl2
 

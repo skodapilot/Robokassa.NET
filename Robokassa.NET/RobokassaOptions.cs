@@ -1,3 +1,4 @@
+using System;
 using Robokassa.NET.Enums;
 
 namespace Robokassa.NET
@@ -15,6 +16,11 @@ namespace Robokassa.NET
         /// Алгоритм подписи, совпадающий с техническими настройками магазина.
         /// </summary>
         public RobokassaHashAlgorithm HashAlgorithm { get; set; } = RobokassaHashAlgorithm.Md5;
+
+        /// <summary>
+        /// Адрес дополнительного уведомления, передаваемый при запуске оплаты.
+        /// </summary>
+        public Uri ResultUrl2 { get; set; }
 
         public RobokassaOptions(string shopName, string password1, string password2)
         {

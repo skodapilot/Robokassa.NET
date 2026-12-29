@@ -139,6 +139,44 @@ public sealed class RefundClientTests
 
         Assert.Equal(status, error.StatusCode);
         Assert.Equal(message, error.GatewayMessage);
+        Assert.Equal(body, error.ResponseBody);
+    }
+
+    /// <summary>
+    /// Клиент использует переданные адреса API и возвращает исходное тело для аудита.
+    /// </summary>
+    [Fact]
+    public async Task RetainsResponseBodyAndUsesConfiguredEndpoints()
+    {
+        var createUri = new Uri("https://gateway.test/refunds/create?store=example");
+        var stateUri = new Uri("https://gateway.test/refunds/state?store=example");
+        var createBody = $$"""{"success":true,"requestId":"{{RequestId:D}}","auditField":123}""";
+        var stateBody = $$"""{"requestId":"{{RequestId:D}}","amount":42.50,"label":"finished","auditField":456}""";
+        using var handler = new Gateway((request, _) =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                Assert.Equal(createUri, request.RequestUri);
+                return Task.FromResult(Reply(createBody, HttpStatusCode.Created));
+            }
+
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal($"{stateUri.AbsoluteUri}&id={RequestId:D}", request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(Reply(stateBody));
+        });
+        using var http = new HttpClient(handler);
+        var client = new RobokassaRefundClient(http, createUri, stateUri, Password3);
+
+        var create = await client.CreateRefundWithResponseAsync(new RobokassaRefundRequest(OperationKey));
+        var state = await client.GetStateWithResponseAsync(create.Value);
+
+        Assert.Equal(RequestId, create.Value);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        Assert.Equal(createBody, create.ResponseBody);
+        Assert.Equal("finished", state.Value.Label);
+        Assert.Equal(HttpStatusCode.OK, state.StatusCode);
+        Assert.Equal(stateBody, state.ResponseBody);
+        Assert.Equal(2, handler.Calls);
     }
 
     /// <summary>

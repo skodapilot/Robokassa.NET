@@ -176,6 +176,94 @@ public sealed class PaymentFormTests
         Assert.Throws<ArgumentException>(() => service.GeneratePaymentForm(10m, 17, receipt));
     }
 
+    /// <summary>
+    /// Ссылка и POST-форма подписывают адреса и методы переадресации в порядке Robokassa.
+    /// </summary>
+    [Fact]
+    public void SignsRedirectsAndLongInvoiceForLinkAndForm()
+    {
+        const long invoice = 3000000042;
+        var options = new RobokassaOptions(Shop, Password1, Password2)
+        {
+            PaymentEndpoint = new Uri("https://gateway.test/pay?locale=ru"),
+            ResultUrl2 = new Uri("https://shop.test/notify"),
+            SuccessUrl2 = new Uri("https://shop.test/success?from=pay&version=2"),
+            SuccessUrl2Method = "post",
+            FailUrl2 = new Uri("https://shop.test/fail")
+        };
+        var service = new RobokassaService(options, isTestEnv: false);
+        var receipt = new RobokassaReceiptRequest([ReceiptOrderItem.FromCost("Позиция", 1, 42.50m, Tax.None)]);
+        var form = service.GeneratePaymentForm(42.50m, invoice, receipt);
+        var fields = form.Fields.ToDictionary();
+        var link = service.GenerateAuthLink(42.50m, invoice, receipt);
+        var query = QueryHelpers.ParseQuery(new Uri(link.Link).Query);
+        var input = $"{Shop}:42.50:3000000042:{fields["Receipt"]}:" +
+            "https%3A%2F%2Fshop.test%2Fnotify:https%3A%2F%2Fshop.test%2Fsuccess%3Ffrom%3Dpay%26version%3D2:POST:" +
+            $"https%3A%2F%2Fshop.test%2Ffail:GET:{Password1}";
+
+        Assert.Equal(options.PaymentEndpoint.AbsoluteUri, form.ActionUrl);
+        Assert.Equal("ru", query["locale"].ToString());
+        Assert.Equal("3000000042", fields["InvId"]);
+        Assert.Equal("3000000042", query["InvId"].ToString());
+        Assert.Equal(options.SuccessUrl2.AbsoluteUri, fields["SuccessUrl2"]);
+        Assert.Equal(fields["SuccessUrl2"], query["SuccessUrl2"].ToString());
+        Assert.Equal("POST", fields["SuccessUrl2Method"]);
+        Assert.Equal("GET", fields["FailUrl2Method"]);
+        Assert.Null(JObject.Parse(HttpUtility.UrlDecode(fields["Receipt"]))["sno"]);
+        Assert.Equal(Sign(RobokassaHashAlgorithm.Md5, input), fields["SignatureValue"]);
+        Assert.Equal(fields["SignatureValue"], query["SignatureValue"].ToString());
+
+        options.FailUrl2Method = "PATCH";
+        Assert.Throws<InvalidOperationException>(() => service.GeneratePaymentForm(42.50m, invoice, receipt));
+    }
+
+    /// <summary>
+    /// При собственной сборке формы подписываются переданные значения и сохраняется порядок модификаторов.
+    /// </summary>
+    [Fact]
+    public void SignsSuppliedModifiersAndShpInProtocolOrder()
+    {
+        var modifiers = new Dictionary<string, string>
+        {
+            ["Token"] = "test-token",
+            ["FailUrl2Method"] = "GET",
+            ["SuccessUrl2"] = "https://shop.test/success",
+            ["Receipt"] = "%7B%7D",
+            ["StepByStep"] = "true"
+        };
+        KeyValuePair<string, string>[] shp = [new("Shp_z", "a & b"), new("Shp_a", "first")];
+        var expected = Sign(RobokassaHashAlgorithm.Sha256,
+            $"{Shop}:42.505::%7B%7D:true:https://shop.test/success:GET:test-token:{Password1}:Shp_a=first:Shp_z=a & b");
+
+        var actual = RobokassaPaymentSignature.CreateStartSignature(
+            Shop, "42.505", null!, Password1, RobokassaHashAlgorithm.Sha256, modifiers, shp);
+
+        Assert.Equal(expected, actual);
+    }
+
+    /// <summary>
+    /// При проверке подписи сохраняются ведущие нули и разрядность номера счёта.
+    /// </summary>
+    [Theory]
+    [InlineData("3000000042")]
+    [InlineData("0003000000042")]
+    public void CallbackUsesRawInvoiceAndThePasswordForTheEndpoint(string invoice)
+    {
+        const string sum = "42.500000";
+        var options = new RobokassaOptions(Shop, Password1, Password2) { HashAlgorithm = RobokassaHashAlgorithm.Sha256 };
+        using var services = new ServiceCollection().AddRobokassa(options, isTestEnv: true).BuildServiceProvider();
+        var validator = services.GetRequiredService<RobokassaCallbackValidator>();
+        KeyValuePair<string, string>[] shp = [new("Shp_z", "a & b"), new("Shp_a", "first")];
+        var result = Sign(options.HashAlgorithm, $"{sum}:{invoice}:{Password2}:Shp_a=first:Shp_z=a & b");
+        var success = Sign(options.HashAlgorithm, $"{sum}:{invoice}:{Password1}:Shp_a=first:Shp_z=a & b");
+
+        validator.CheckResult(sum, invoice, result, shp);
+        RobokassaCallbackValidator.CheckSuccess(options, sum, invoice, success, shp);
+        Assert.Throws<InvalidSignatureException>(() => validator.CheckResult(sum, invoice, success, shp));
+        Assert.Throws<InvalidSignatureException>(() => RobokassaCallbackValidator.CheckSuccess(options, sum, invoice, result, shp));
+        Assert.Throws<InvalidSignatureException>(() => validator.CheckResult("43.00", invoice, result, shp));
+    }
+
     private static string Sign(RobokassaHashAlgorithm algorithm, string input)
     {
         var bytes = Encoding.UTF8.GetBytes(input);

@@ -35,7 +35,8 @@ namespace Robokassa.NET
             services.AddTransient(_ => new RobokassaService(options, isTestEnv));
             services.AddTransient<IRobokassaService>(provider => provider.GetRequiredService<RobokassaService>());
             services.AddTransient<IRobokassaPaymentFormService>(provider => provider.GetRequiredService<RobokassaService>());
-            services.AddTransient<IRobokassaPaymentValidator>(_ => new RobokassaCallbackValidator(options.Password2, options.HashAlgorithm));
+            services.AddTransient(_ => new RobokassaCallbackValidator(options.Password2, options.HashAlgorithm));
+            services.AddTransient<IRobokassaPaymentValidator>(provider => provider.GetRequiredService<RobokassaCallbackValidator>());
             return services;
         }
     }

@@ -66,6 +66,25 @@ public sealed class ResultUrl2Tests
     }
 
     /// <summary>
+    /// Пользовательский обработчик получает текст только после проверки подписи, а строгий разбор требует магазин.
+    /// </summary>
+    [Fact]
+    public void VerifiesPayloadForCustomParsingWithoutRelaxingShopValidation()
+    {
+        const string payload = """{"invoiceId":42,"op_key":"operation-42","Amount":"42.50","Shp_payment":"test-order"}""";
+        using var key = RSA.Create(2048);
+        using var certificate = CreateCertificate(key);
+        var token = Sign(key, payload);
+        var segments = token.Split('.');
+        segments[1] = Encode(payload.Replace("operation-42", "operation-43", StringComparison.Ordinal));
+
+        Assert.Equal(payload, RobokassaResultUrl2Validator.VerifySignature(token, certificate));
+        Assert.Throws<InvalidSignatureException>(() =>
+            RobokassaResultUrl2Validator.VerifySignature(string.Join('.', segments), certificate));
+        Assert.Throws<InvalidCallbackRequest>(() => RobokassaResultUrl2Validator.Validate(token, certificate, Shop));
+    }
+
+    /// <summary>
     /// Изменённый payload и подпись сторонним ключом отклоняются.
     /// </summary>
     [Fact]

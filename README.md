@@ -48,10 +48,38 @@ dotnet run --project Robokassa.NET.Example
 
 Откройте корневую страницу по HTTPS-адресу из журнала запуска. Кнопка в [примере](Robokassa.NET.Example/Program.cs) отправит POST-форму для тестового заказа № 123 с двумя позициями чека. [Обработчик ResultURL](Robokassa.NET.Example/Controllers/RobokassaTestController.cs) принимает POST-форму. Состояние заказа хранится в памяти одного процесса. В своём магазине сохраняйте состояние в базе данных и подтверждайте уведомление после фиксации транзакции.
 
+### ResultUrl2
+
+В `RobokassaOptions.ResultUrl2` укажите адрес обработчика POST. Передайте настройки в `AddRobokassa(options, isTestEnv)` или в конструктор `RobokassaService`. Адрес участвует в подписи платежа. Robokassa отправляет `ResultUrl2` в рабочем режиме.
+
+Загрузите [сертификат подписи Robokassa](https://docs.robokassa.ru/media/files/jwtsign.cer) из официальной документации и передайте его валидатору. Передавайте содержимое тела POST целиком, в формате compact JWS.
+
+```csharp
+var notification = RobokassaResultUrl2Validator.Validate(requestBody, trustedCertificate, shopName);
+```
+
+Валидатор проверяет RSA-подпись и идентификатор магазина. Перед сохранением `notification.OpKey` сопоставьте номер счёта, сумму и состояние операции с сохранённым заказом. Подтвердите обработанное уведомление ответом `OK{InvId}`. При ротации сертификата обновите экземпляр `trustedCertificate` в приложении.
+
+[Документация ResultUrl2](https://docs.robokassa.ru/ru/notifications-and-redirects.html#дополнительное-оповещение-об-оплате-на-resulturl2)
+
+### Возвраты
+
+Для создания заявки используется отдельный пароль № 3 магазина. Передайте клиенту `HttpClient`, настроенный без автоматических перенаправлений и повторов POST, и `Password3` из конфигурации сервера. JWT подписывается HS256 по умолчанию. Можно явно выбрать HS384 или HS512.
+
+```csharp
+var refunds = new RobokassaRefundClient(httpClient, password3);
+var requestId = await refunds.CreateRefundAsync(new RobokassaRefundRequest(savedOpKey), cancellationToken);
+var status = await refunds.GetStateAsync(requestId, cancellationToken);
+```
+
+Для частичного возврата укажите `refundSum`. Если требуется фискальный чек возврата, передайте `invoiceItems`. Сохраняйте `requestId` для проверки заявки. Для проверки статуса можно создать `RobokassaRefundClient` только с `HttpClient`. Отказ шлюза, в том числе с HTTP 200, возвращается как `RobokassaRefundException`. При неопределённом исходе POST сверяйте операцию перед повторной отправкой.
+
+[Документация API возвратов](https://docs.robokassa.ru/ru/refund-api)
+
 ### Тесты
 
 ```sh
 dotnet test Robokassa.NET.sln
 ```
 
-Тесты проверяют подписи, сериализацию чека, форму ASP.NET Core и обработку уведомлений с фиктивными настройками магазина.
+Тесты проверяют подписи, сериализацию чека, форму ASP.NET Core, обработку уведомлений и запросы возвратов. Они используют локальный RSA-сертификат и подставной HTTP-обработчик для Refund API.

@@ -32,7 +32,12 @@ namespace Robokassa.NET
         {
             var fields = BuildPaymentFields(totalAmount, invoiceId, receipt, customShpParameters, "MrchLogin", "isTest");
             var query = string.Join("&", fields.Select(field =>
-                $"{HttpUtility.UrlEncode(field.Key)}={HttpUtility.UrlEncode(field.Value)}"));
+            {
+                var value = field.Key == "ResultUrl2"
+                    ? Uri.EscapeDataString(field.Value)
+                    : HttpUtility.UrlEncode(field.Value);
+                return $"{HttpUtility.UrlEncode(field.Key)}={value}";
+            }));
             return new PaymentUrl($"{PaymentEndpoint}?{query}");
         }
 
@@ -71,6 +76,19 @@ namespace Robokassa.NET
                 var encodedReceipt = receipt.ToString();
                 signedParts.Add(encodedReceipt);
                 fields.Add(new KeyValuePair<string, string>("Receipt", encodedReceipt));
+            }
+
+            if (_options.ResultUrl2 != null)
+            {
+                var resultUrl2 = _options.ResultUrl2;
+                if (!resultUrl2.IsAbsoluteUri ||
+                    (resultUrl2.Scheme != Uri.UriSchemeHttps && resultUrl2.Scheme != Uri.UriSchemeHttp))
+                {
+                    throw new InvalidOperationException("Robokassa ResultUrl2 must be an absolute HTTP or HTTPS URL.");
+                }
+
+                fields.Add(new KeyValuePair<string, string>("ResultUrl2", resultUrl2.AbsoluteUri));
+                signedParts.Add(Uri.EscapeDataString(resultUrl2.AbsoluteUri));
             }
 
             signedParts.Add(_options.Password1);

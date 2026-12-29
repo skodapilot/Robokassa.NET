@@ -1,0 +1,107 @@
+name: Publish NuGet package
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuget-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  PACKAGE_ID: skodapilot.Robokassa.NET
+  NUGET_SOURCE: https://api.nuget.org/v3/index.json
+
+jobs:
+  build:
+    if: github.repository == 'skodapilot/Robokassa.NET' && github.event.created
+    runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Read package version from tag
+        id: version
+        shell: pwsh
+        run: |
+          $number = '(?:0|[1-9][0-9]*)'
+          $prerelease = '(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          $pattern = "^v\.?(?<version>$number\.$number\.$number(?:-$prerelease(?:\.$prerelease)*)?)$"
+
+          if ($env:GITHUB_REF_NAME -cnotmatch $pattern) {
+              throw "Use a version tag such as v1.2.0 or v1.2.0-rc.1."
+          }
+
+          "version=$($Matches.version)" >> $env:GITHUB_OUTPUT
+
+      - name: Build solution
+        run: dotnet build Robokassa.NET.sln --configuration Release
+
+      - name: Test solution
+        run: dotnet test Robokassa.NET.sln --configuration Release --no-build --no-restore
+
+      - name: Pack Robokassa.NET
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          dotnet pack Robokassa.NET/Robokassa.NET.csproj --configuration Release --no-build --no-restore
+          "-p:PackageVersion=$env:PACKAGE_VERSION" --output artifacts/nuget
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nuget-package
+          path: artifacts/nuget/${{ env.PACKAGE_ID }}.${{ steps.version.outputs.version }}.nupkg
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download package artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: nuget-package
+          path: artifacts/nuget
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Get temporary NuGet API key
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        id: nuget-login
+        with:
+          user: skodapilot
+
+      - name: Publish package to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          PACKAGE_VERSION: ${{ needs.build.outputs.version }}
+        shell: pwsh
+        run: |
+          $package = "artifacts/nuget/$env:PACKAGE_ID.$env:PACKAGE_VERSION.nupkg"
+          dotnet nuget push $package --source $env:NUGET_SOURCE --api-key $env:NUGET_API_KEY

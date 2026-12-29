@@ -1,9 +1,21 @@
 namespace Robokassa.NET.Exceptions
 {
+    /// <summary>
+    /// Подпись уведомления Robokassa не прошла проверку.
+    /// </summary>
     public class InvalidSignatureException : RobokassaBaseException
     {
-        public InvalidSignatureException(string expectedSignature, string invalidSignature)
-            : base($"Signature validation error. expected: {expectedSignature}, but was: {invalidSignature}")
+        /// <summary>
+        /// Создаёт ошибку проверки подписи.
+        /// </summary>
+        public InvalidSignatureException() : base("Robokassa signature validation failed.")
+        {
+        }
+
+        /// <summary>
+        /// Создаёт ошибку проверки подписи для вызовов существующего API.
+        /// </summary>
+        public InvalidSignatureException(string expectedSignature, string invalidSignature) : this()
         {
         }
     }

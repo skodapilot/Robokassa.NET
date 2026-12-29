@@ -1,18 +1,28 @@
-using System;
-using System.Threading.Tasks;
+namespace Robokassa.NET.Example;
 
-namespace Robokassa.NET.Example
+/// <summary>
+/// Хранит состояние одного демонстрационного заказа в памяти процесса.
+/// </summary>
+public sealed class PaymentProcessor(int invoiceId, decimal expectedAmount, ILogger<PaymentProcessor> logger)
 {
-    public class PaymentProcessor
-    {
-        public static void OnSuccessPayment(int invoiceId, decimal sum, string name, string login, string email)
-        {
-            Console.WriteLine($"Success: {invoiceId}, {sum}, {name}, {login}, {email}");
-        }
+    private int _paid;
 
-        public static void OnFailPayment(int invoiceId, decimal sum, string name, string login, string email)
-        {
-            Console.WriteLine($"Fail: {invoiceId}, {sum}, {name}, {login}, {email}");
-        }
+    /// <summary>
+    /// Принимает оплату известного заказа на ожидаемую сумму и отмечает её ровно один раз.
+    /// </summary>
+    public bool TryAcceptPayment(int receivedInvoiceId, decimal receivedAmount)
+    {
+        if (receivedInvoiceId != invoiceId || receivedAmount != expectedAmount)
+            return false;
+
+        if (Interlocked.Exchange(ref _paid, 1) == 0)
+            logger.LogInformation("Payment accepted for invoice {InvoiceId}.", invoiceId);
+
+        return true;
     }
+
+    /// <summary>
+    /// Возвращает состояние оплаты указанного заказа.
+    /// </summary>
+    public bool IsPaid(int receivedInvoiceId) => receivedInvoiceId == invoiceId && Volatile.Read(ref _paid) == 1;
 }

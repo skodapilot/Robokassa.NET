@@ -1,66 +1,64 @@
-using System.Collections.Generic;
-using System.Web;
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Robokassa.NET.Exceptions;
-using Robokassa.NET.Models;
 
-namespace Robokassa.NET.Example.Controllers
+namespace Robokassa.NET.Example.Controllers;
+
+/// <summary>
+/// Принимает серверные уведомления Robokassa на ResultURL.
+/// </summary>
+[Route("paymentResult")]
+public sealed class RobokassaTestController(
+    IRobokassaPaymentValidator validator,
+    PaymentProcessor paymentProcessor) : ControllerBase
 {
     /// <summary>
-    /// Указыватся в настройках магазина робокассы, параметр Result Url
+    /// Возвращает подтверждение после проверки подписи и оплаты заказа.
     /// </summary>
-    [Route("paymentResult")]
-    public class RobokassaTestController : ControllerBase
+    [HttpPost]
+    [Consumes("application/x-www-form-urlencoded")]
+    public async Task<IActionResult> Process(CancellationToken cancellationToken)
     {
-        [HttpPost]
-        public IActionResult Process(
-            [FromServices] IRobokassaPaymentValidator robokassaPaymentValidator,
-            [FromForm] RobokassaCallbackRequest request,
-            [FromForm(Name = "Shp_login")] string shpLogin,
-            [FromForm(Name = "Shp_name")] string name,
-            [FromForm(Name = "Shp_email")] string email,
-            [FromForm(Name = "Shp_oplata")] string shpOplata
-        )
+        var form = await Request.ReadFormAsync(cancellationToken);
+        var outSum = form["OutSum"];
+        var invoice = form["InvId"];
+        var signature = form["SignatureValue"];
+
+        if (outSum.Count != 1 || invoice.Count != 1 || signature.Count != 1 ||
+            !int.TryParse(invoice[0], NumberStyles.None, CultureInfo.InvariantCulture, out var invoiceId) ||
+            invoiceId <= 0)
         {
-            try
-            {
-                robokassaPaymentValidator.CheckResult(
-                    request.OutSum,
-                    request.InvId,
-                    request.SignatureValue,
-
-                    //Не обязательные кастомные shp поля
-                    new KeyValuePair<string, string>("Shp_login", shpLogin),
-                    new KeyValuePair<string, string>("Shp_name", name),
-                    new KeyValuePair<string, string>("Shp_email", email),
-                    new KeyValuePair<string, string>("Shp_oplata", shpOplata)
-                );
-
-                PaymentProcessor.OnSuccessPayment(
-                    request.InvId,
-                    request.OutSumDec,
-                    //Декодируем кириллицу
-                    HttpUtility.UrlDecode(name),
-                    shpLogin,
-                    //Декодируем @
-                    HttpUtility.UrlDecode(email));
-            }
-            catch (RobokassaBaseException)
-            {
-                //_log.Error(e.Message);
-
-                PaymentProcessor.OnFailPayment(
-                    request.InvId,
-                    request.OutSumDec,
-                    //Декодируем кириллицу
-                    HttpUtility.UrlDecode(name),
-                    shpLogin,
-                    //Декодируем @
-                    HttpUtility.UrlDecode(email));
-            }
-
-            //В любом случае возвращаем ОК 
-            return Content($"OK{request.InvId}");
+            return BadRequest();
         }
+
+        var shpParameters = new List<KeyValuePair<string, string>>();
+        foreach (var parameter in form)
+        {
+            if (!parameter.Key.StartsWith("Shp_", StringComparison.Ordinal))
+                continue;
+
+            if (parameter.Value.Count != 1)
+                return BadRequest();
+
+            shpParameters.Add(new KeyValuePair<string, string>(parameter.Key, parameter.Value.ToString()));
+        }
+
+        var amountText = outSum.ToString();
+        try
+        {
+            validator.CheckResult(amountText, invoiceId, signature.ToString(), shpParameters.ToArray());
+        }
+        catch (RobokassaBaseException)
+        {
+            return BadRequest();
+        }
+
+        if (!decimal.TryParse(amountText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ||
+            !paymentProcessor.TryAcceptPayment(invoiceId, amount))
+        {
+            return BadRequest();
+        }
+
+        return Content($"OK{invoiceId.ToString(CultureInfo.InvariantCulture)}", "text/plain");
     }
 }

@@ -14,9 +14,28 @@
 
 [Документация Robokassa по ResultURL](https://docs.robokassa.ru/ru/notifications-and-redirects.html)
 
+### Алгоритм подписи
+
+Выберите алгоритм, установленный в технических настройках магазина. Поддерживаются `MD5`, `SHA1`, `SHA256`, `SHA384` и `SHA512`. Существующий вызов `AddRobokassa` использует MD5. Чтобы настроить другой алгоритм для запуска оплаты и `ResultURL`, передайте его при регистрации.
+
+```csharp
+using Robokassa.NET.Enums;
+
+services.AddRobokassa(shopName, password1, password2,
+    isTestEnv: true, hashAlgorithm: RobokassaHashAlgorithm.Sha256);
+```
+
+### Чек через POST
+
+Внедрите `IRobokassaPaymentFormService` и вызовите `GeneratePaymentForm(totalAmount, invoiceId, receipt)`. Укажите `ActionUrl` в атрибуте `action` формы, `method="post"` и выведите пары из `Fields` как скрытые поля. HTML-шаблон экранирует имена и значения полей, а браузер кодирует их при отправке. Поле `Receipt` уже содержит URL-кодированный JSON, который участвовал в подписи.
+
+Конструктор `ReceiptOrderItem` принимает `sum`, итог позиции за всё количество. `ReceiptOrderItem.FromCost` принимает `cost`, цену за единицу, и вычисляет итог умножением на `quantity`. В одном чеке можно использовать оба варианта. Если указаны оба поля, `sum` задаёт итог позиции с учётом скидок. `receipt.TotalPrice` складывает суммы позиций.
+
+[Интерфейс оплаты Robokassa](https://docs.robokassa.ru/ru/pay-interface.html) · [Фискализация и формат чека](https://docs.robokassa.ru/ru/fiscalization.html)
+
 ### Пример ASP.NET Core
 
-Установите .NET 10 SDK. Задайте настройки своего тестового магазина через переменные окружения `RobokassaOptions__ShopName`, `RobokassaOptions__Password1` и `RobokassaOptions__Password2`. В технических настройках выберите MD5 и установите следующие адреса на публичном HTTPS-хосте:
+Установите .NET 10 SDK. Задайте настройки своего тестового магазина через переменные окружения `RobokassaOptions__ShopName`, `RobokassaOptions__Password1` и `RobokassaOptions__Password2`. Если магазин подписывает запросы алгоритмом, отличным от MD5, задайте `RobokassaOptions__HashAlgorithm`, например `SHA256`. Установите следующие адреса на публичном HTTPS-хосте:
 
 | Настройка | Метод | Путь |
 | --- | --- | --- |
@@ -28,7 +47,7 @@
 dotnet run --project Robokassa.NET.Example
 ```
 
-[Пример](Robokassa.NET.Example/Program.cs) выводит тестовую ссылку для демонстрационного заказа № 123. [Обработчик ResultURL](Robokassa.NET.Example/Controllers/RobokassaTestController.cs) принимает POST-форму. Состояние заказа хранится в памяти одного процесса. В своём магазине сохраняйте состояние в базе данных и подтверждайте уведомление после фиксации транзакции.
+Откройте корневую страницу по HTTPS-адресу из журнала запуска. Кнопка в [примере](Robokassa.NET.Example/Program.cs) отправит POST-форму для тестового заказа № 123 с двумя позициями чека. [Обработчик ResultURL](Robokassa.NET.Example/Controllers/RobokassaTestController.cs) принимает POST-форму. Состояние заказа хранится в памяти одного процесса. В своём магазине сохраняйте состояние в базе данных и подтверждайте уведомление после фиксации транзакции.
 
 ### Тесты
 
@@ -36,4 +55,4 @@ dotnet run --project Robokassa.NET.Example
 dotnet test Robokassa.NET.sln
 ```
 
-HTTP-тесты запускают пример ASP.NET Core с фиктивными настройками магазина и проверяют обработку уведомлений без обращения к Robokassa.
+Тесты проверяют подписи, сериализацию чека, форму ASP.NET Core и обработку уведомлений с фиктивными настройками магазина.

@@ -103,6 +103,30 @@ public sealed class ResultUrlTests
         Assert.Equal(1, app.PaymentLog.AcceptedCount);
     }
 
+    /// <summary>
+    /// Пример отдаёт POST-форму для оплаты чека и проверяет callback выбранным алгоритмом.
+    /// </summary>
+    [Fact]
+    public async Task ExampleUsesConfiguredSha256ForCheckoutAndResultUrl()
+    {
+        using var app = new ExampleFactory("SHA256");
+        using var client = CreateClient(app);
+
+        var page = await client.GetStringAsync("/");
+        Assert.Contains("<form method=\"post\" action=\"https://auth.robokassa.ru/Merchant/Index.aspx\">", page);
+        var receiptField = System.Text.RegularExpressions.Regex.Match(page, "name=\"Receipt\" value=\"([^\"]+)\"");
+        Assert.True(receiptField.Success);
+        var encodedReceipt = WebUtility.HtmlDecode(receiptField.Groups[1].Value);
+        var paymentSignature = Sha256($"test-shop:1000.00:123:{encodedReceipt}:payment-link-test-password");
+        Assert.Contains($"name=\"SignatureValue\" value=\"{paymentSignature.ToLowerInvariant()}\"", page);
+
+        using var wrong = await PostResultAsync(client, "1000.00", Sign($"1000.00:123:{Password2}"));
+        await AssertRejectedAsync(wrong);
+        using var valid = await PostResultAsync(client, "1000.00", Sha256($"1000.00:123:{Password2}"));
+        await AssertAcceptedAsync(valid);
+        Assert.Equal(1, app.PaymentLog.AcceptedCount);
+    }
+
     private static HttpClient CreateClient(ExampleFactory app) =>
         app.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -127,6 +151,8 @@ public sealed class ResultUrlTests
 
     private static string Sign(string input) => Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(input)));
 
+    private static string Sha256(string input) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+
     private static async Task AssertAcceptedAsync(HttpResponseMessage response)
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -140,7 +166,7 @@ public sealed class ResultUrlTests
         Assert.DoesNotContain("OK123", await response.Content.ReadAsStringAsync());
     }
 
-    private sealed class ExampleFactory : WebApplicationFactory<Program>
+    private sealed class ExampleFactory(string? hashAlgorithm = null) : WebApplicationFactory<Program>
     {
         public PaymentLog PaymentLog { get; } = new();
 
@@ -149,6 +175,9 @@ public sealed class ResultUrlTests
             builder.UseSetting("RobokassaOptions:ShopName", "test-shop");
             builder.UseSetting("RobokassaOptions:Password1", "payment-link-test-password");
             builder.UseSetting("RobokassaOptions:Password2", Password2);
+            if (hashAlgorithm != null)
+                builder.UseSetting("RobokassaOptions:HashAlgorithm", hashAlgorithm);
+
             builder.ConfigureLogging(logging => logging.AddProvider(PaymentLog));
         }
     }

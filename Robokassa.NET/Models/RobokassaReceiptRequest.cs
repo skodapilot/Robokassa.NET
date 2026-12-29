@@ -7,14 +7,20 @@ using Robokassa.NET.Extensions;
 
 namespace Robokassa.NET.Models
 {
-
+    /// <summary>
+    /// Фискальный чек, передаваемый при запуске оплаты.
+    /// </summary>
     public class RobokassaReceiptRequest
     {
         [JsonProperty("sno")] public string Sno { get; set; }
 
         [JsonProperty("items")] public IList<ReceiptOrderItem> Items { get; set; }
 
-        public decimal TotalPrice => Items.Sum(x => x.Sum);
+        /// <summary>
+        /// Итог чека по всем позициям.
+        /// </summary>
+        [JsonIgnore]
+        public decimal TotalPrice => Items.Sum(item => item.Sum);
 
         public RobokassaReceiptRequest(SnoType snoType, IList<ReceiptOrderItem> items)
         {
@@ -22,9 +28,9 @@ namespace Robokassa.NET.Models
             Items = items;
         }
 
-        public override string ToString()
-        {
-            return HttpUtility.UrlEncode(JsonConvert.SerializeObject(this));
-        }
+        /// <summary>
+        /// Возвращает URL-кодированный компактный JSON для поля Receipt и строки подписи.
+        /// </summary>
+        public override string ToString() => HttpUtility.UrlEncode(JsonConvert.SerializeObject(this, Formatting.None));
     }
 }

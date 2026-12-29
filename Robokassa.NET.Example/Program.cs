@@ -1,82 +1,41 @@
-using System;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Linq;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using Robokassa.NET;
 using Robokassa.NET.Enums;
+using Robokassa.NET.Example;
 using Robokassa.NET.Models;
 
-namespace Robokassa.NET.Example
+const int invoiceId = 123;
+var receipt = new RobokassaReceiptRequest(SnoType.Patent,
+[
+    new ReceiptOrderItem("Аквадискотека", 1, 1_000m, Tax.Vat110, PaymentMethod.FullPayment, PaymentObject.Payment)
+]);
+
+var builder = WebApplication.CreateBuilder(args);
+var options = builder.Configuration.GetSection("RobokassaOptions");
+var shopName = options["ShopName"];
+var password1 = options["Password1"];
+var password2 = options["Password2"];
+
+if (string.IsNullOrWhiteSpace(shopName) || string.IsNullOrWhiteSpace(password1) || string.IsNullOrWhiteSpace(password2))
+    throw new InvalidOperationException("Set RobokassaOptions:ShopName, Password1 and Password2 to run the example.");
+
+builder.Services.AddControllers();
+builder.Services.AddRobokassa(shopName, password1, password2, isTestEnv: true);
+builder.Services.AddSingleton(services =>
+    new PaymentProcessor(invoiceId, receipt.TotalPrice, services.GetRequiredService<ILogger<PaymentProcessor>>()));
+
+var app = builder.Build();
+app.UseHttpsRedirection();
+app.MapControllers();
+
+var robokassa = app.Services.GetRequiredService<IRobokassaService>();
+var paymentUrl = robokassa.GenerateAuthLink(receipt.TotalPrice, invoiceId, receipt, shpParameters: null);
+Console.WriteLine(paymentUrl.Link);
+
+app.Run();
+
+/// <summary>
+/// Точка входа примера ASP.NET Core.
+/// </summary>
+public partial class Program
 {
-    public class Program
-    {
-        public static void Main(string[] args)
-        {
-            var host = CreateHostBuilder(args).Build();
-
-            //Создаем чек 
-            var receipt = new RobokassaReceiptRequest(
-                SnoType.Patent,
-                new Collection<ReceiptOrderItem>()
-                {
-                    new ReceiptOrderItem("Аквадискотека", 1, 1_000, Tax.Vat110, PaymentMethod.FullPayment,
-                        PaymentObject.Payment)
-                }
-            );
-
-            //Опциональные пользовательские параметры shp_ https://docs.robokassa.ru/#1205
-            var customFields = new CustomShpParameters();
-
-            //Можно указать поля с префиксом Shp_
-            customFields.Add("Shp_login", "Vasya");
-            
-            //Можно без него, метод Add поправит ключ
-            customFields.Add("oplata", "1");
-            customFields.Add("email", "test@example.com");
-            customFields.Add("name", "Вася");
-
-
-            using (var scope = host.Services.CreateScope())
-            {
-                var services = scope.ServiceProvider;
-                try
-                {
-                    //Достаем сервис робокассы из DI контейнера
-                    var robokassaService = services.GetRequiredService<IRobokassaService>();
-
-                    //Основной сценарий получения платежной ссылки
-                    var paymentUrl = robokassaService
-                        .GenerateAuthLink(receipt.TotalPrice, 123, receipt, customFields);
-
-                    //Запускаем браузер сразу со ссылкой оплаты если ваша ОС в списке
-                    if (new[]
-                    {
-                        PlatformID.Win32NT,
-                        PlatformID.MacOSX
-                    }.Any(x => x == Environment.OSVersion.Platform))
-                        new Process
-                        {
-                            StartInfo = {UseShellExecute = true, FileName = paymentUrl.Link}
-                        }.Start();
-                    else
-                        //Или выводим ссылку в консоль
-                        Console.WriteLine(paymentUrl.Link);
-                }
-                catch (Exception ex)
-                {
-                    var logger = services.GetRequiredService<ILogger<Program>>();
-                    logger.LogCritical(ex.Message);
-                }
-            }
-
-            host.Run();
-        }
-
-        public static IHostBuilder CreateHostBuilder(string[] args) =>
-            Host.CreateDefaultBuilder(args)
-                .ConfigureWebHostDefaults(webBuilder => { webBuilder.UseStartup<Startup>(); });
-    }
 }

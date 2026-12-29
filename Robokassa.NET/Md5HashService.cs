@@ -3,18 +3,24 @@ using System.Text;
 
 namespace Robokassa.NET
 {
+    /// <summary>
+    /// Рассчитывает MD5 для настроенных на этот алгоритм магазинов.
+    /// </summary>
     internal static class Md5HashService
     {
+        /// <summary>
+        /// Возвращает шестнадцатеричную подпись для строки в кодировке UTF-8.
+        /// </summary>
         public static string GenerateMd5Hash(string stringToHash)
         {
-            var md5 = new MD5CryptoServiceProvider();
-            var bSignature = md5.ComputeHash(Encoding.ASCII.GetBytes(stringToHash));
+            using var md5 = MD5.Create();
+            var signature = md5.ComputeHash(Encoding.UTF8.GetBytes(stringToHash));
 
-            var sbSignature = new StringBuilder();
-            foreach (var b in bSignature)
-                sbSignature.AppendFormat("{0:x2}", b);
+            var result = new StringBuilder(signature.Length * 2);
+            foreach (var value in signature)
+                result.AppendFormat("{0:x2}", value);
 
-            return sbSignature.ToString();
+            return result.ToString();
         }
     }
 }

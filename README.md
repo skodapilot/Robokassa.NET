@@ -1,86 +1,39 @@
 # Robokassa.NET
 
-#### Реализация платежей Robokassa с робочеками (фискализацией) на платформе .NET 
-
-
+#### Реализация платежей Robokassa с робочеками (фискализацией) на платформе .NET
 
 [![NuGet Badge](https://buildstats.info/nuget/Robokassa.NET)](https://www.nuget.org/packages/Robokassa.NET/)
 
+### Пример использования
 
+1. Установите пакет `dotnet add package Robokassa.NET`.
+2. Зарегистрируйте сервис через `services.AddRobokassa(shopName, password1, password2, isTestEnv: true)`.
+3. Внедрите `IRobokassaService` и вызовите `GenerateAuthLink` для получения ссылки на оплату.
+4. Реализуйте `ResultURL` и проверьте подпись через `IRobokassaPaymentValidator.CheckResult`. Передайте исходную строку `OutSum` и присутствующие поля `Shp_*`.
+5. Сверьте номер и сумму с сохранённым заказом. Подтвердите оплату один раз и верните `OK{InvId}`. На повторное корректное уведомление верните то же подтверждение.
 
+[Документация Robokassa по ResultURL](https://docs.robokassa.ru/ru/notifications-and-redirects.html)
 
-### Пример использования:
+### Пример ASP.NET Core
 
-1. В терминале: `dotnet add package Robokassa.NET --version 1.1.0`
-2. Startup.cs: `services.AddRobokassa("shopName","password1","Password2",true);`
-3. Внедрить сервис IRobokassaService в управляющий код подготовки платежной ссылки
-4. Вызвать метод GenerateAuthLink интерфейса IRobokassaService для получения ссылки на оплату
-5. Реализовать контроллер для получения ответа от робокассы
-6. Валидировать ответ с помощью IRobokassaPaymentValidator и метода CheckResult
-7. Обработать платеж согласно бизнес логике приложения
+Установите .NET 10 SDK. Задайте настройки своего тестового магазина через переменные окружения `RobokassaOptions__ShopName`, `RobokassaOptions__Password1` и `RobokassaOptions__Password2`. В технических настройках выберите MD5 и установите следующие адреса на публичном HTTPS-хосте:
 
+| Настройка | Метод | Путь |
+| --- | --- | --- |
+| ResultURL | POST | `/paymentResult` |
+| SuccessURL | GET | `/shop/paymentResult/success` |
+| FailURL | GET | `/shop/paymentResult/fail` |
 
+```sh
+dotnet run --project Robokassa.NET.Example
+```
 
-Полный пример использования можно найти в проекте [Robokassa.NET.Example](https://github.com/oldhowl/Robokassa.NET/tree/master/Robokassa.NET.Example)
+[Пример](Robokassa.NET.Example/Program.cs) выводит тестовую ссылку для демонстрационного заказа № 123. [Обработчик ResultURL](Robokassa.NET.Example/Controllers/RobokassaTestController.cs) принимает POST-форму. Состояние заказа хранится в памяти одного процесса. В своём магазине сохраняйте состояние в базе данных и подтверждайте уведомление после фиксации транзакции.
 
-Алгоритм оплаты с фискализацией на примерах:
-- [собираем заказ](https://github.com/oldhowl/Robokassa.NET/blob/26ec285c5a84c0e784395f37c5e35286b24b12e3/Robokassa.NET.Example/Program.cs#L21) 
-- [генерируем платежную ссылку](https://github.com/oldhowl/Robokassa.NET/blob/26ec285c5a84c0e784395f37c5e35286b24b12e3/Robokassa.NET.Example/Program.cs#L40)
-- [юзер переходит по ссылке](https://github.com/oldhowl/Robokassa.NET/blob/26ec285c5a84c0e784395f37c5e35286b24b12e3/Robokassa.NET.Example/Program.cs#L44)
-- юзер оплачивает заказ
-- [при успешной оплате юзера возвращает на success-page](https://github.com/oldhowl/Robokassa.NET/blob/26ec285c5a84c0e784395f37c5e35286b24b12e3/Robokassa.NET.Example/Controllers/ResultPaymentViewController.cs#L9)
-- [параллельно робокасса отправляет запрос на сервер](https://github.com/oldhowl/Robokassa.NET/blob/26ec285c5a84c0e784395f37c5e35286b24b12e3/Robokassa.NET.Example/Controllers/RobokassaTestController.cs#L14)
-- [сервер валидирует запрос](https://github.com/oldhowl/Robokassa.NET/blob/26ec285c5a84c0e784395f37c5e35286b24b12e3/Robokassa.NET.Example/Controllers/RobokassaTestController.cs#L20)
-- [проводим заказ в соответствии с остальной бизнес логикой приложения](https://github.com/oldhowl/Robokassa.NET/blob/26ec285c5a84c0e784395f37c5e35286b24b12e3/Robokassa.NET.Example/Controllers/RobokassaTestController.cs#L21)
+### Тесты
 
+```sh
+dotnet test Robokassa.NET.sln
+```
 
-### Реализовано:
-
-1. [Сбор ордера на оплату](https://github.com/oldhowl/Robokassa.NET/blob/57d98c8a4c8e94f29841bb5fb607206d3e06c0c4/Robokassa.NET/IRobokassaService.cs#L7)
-2. [Возврат платежной ссылки](https://github.com/oldhowl/Robokassa.NET/blob/57d98c8a4c8e94f29841bb5fb607206d3e06c0c4/Robokassa.NET/Models/PaymentUrl.cs#L3)
-3. [Callback на результат оплаты (в демо проекте)](https://github.com/oldhowl/Robokassa.NET/blob/57d98c8a4c8e94f29841bb5fb607206d3e06c0c4/Robokassa.NET.Example/Controllers/RobokassaTestController.cs#L13)
-4. [Фискальные чеки](https://github.com/oldhowl/Robokassa.NET/blob/57d98c8a4c8e94f29841bb5fb607206d3e06c0c4/Robokassa.NET/Models/RobokassaReceiptRequest.cs#L18)
-5. Кастомные `Shp_` поля
-
-#### В планах реализации:
-- кастомные поля `Shp_` массивом 
-
-## Для начала работы тестового проекта необходимо
-
-Заполнить appsettings.Development.json (название магазина в системе, пароль1, пароль2) из настроек вашего магазина https://partner.robokassa.ru/Shops
-
-Настроить ResultURL в технических настройках магазина http://example.com/paymentResult 
-(ендпоинт по умолчанию [/paymentResult](https://github.com/oldhowl/Robokassa.NET/blob/57d98c8a4c8e94f29841bb5fb607206d3e06c0c4/Robokassa.NET.Example/Controllers/RobokassaTestController.cs#L10)) с методом **POST**
-
-
-### Для временного домена для тестов можно воспользоваться сервисом ngrok
-
-Установите [ngrok](https://ngrok.com/download)
-
-Вбейте в консоль
-
-
-    ./ngrok http 5000 
-
-![enter image description here](https://i.ibb.co/bgR2SZc/image.png)
-
-
-Укажите **ResultURL**  в настройках магазина робокассы
-
-![enter image description here](https://i.ibb.co/YBtbDXs/image.png)
-
-
-### После успешной оплаты робокасса отправит POST запрос на этот колбек.
-
-
-# Полный скрин настроек технического раздела магазина
-
-ShopName, Password1 и Password2 редактируются в [appsettings.Development.json](https://github.com/oldhowl/Robokassa.NET/blob/14290e3ddad2454d7648111ea3803f654b46c1e3/Robokassa.NET.Example/appsettings.Development.json#L2)
-
-Алгоритм рачета хеша MD5
-
-ResultURL относится к контроллеру RobokassaTestController. Метод **POST**
-
-Success Url и Fail Url относятся к контроллеру ResultPaymentViewController
-
-![Полный скрин настроек](https://i.ibb.co/Jsw55dW/2021-01-26-17-39-43.png)
+HTTP-тесты запускают пример ASP.NET Core с фиктивными настройками магазина и проверяют обработку уведомлений без обращения к Robokassa.

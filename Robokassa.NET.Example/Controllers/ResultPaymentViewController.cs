@@ -1,32 +1,23 @@
-using System.Web;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Robokassa.NET.Example.Controllers
-{
-    [Route("shop/paymentResult")]
-    public class ResultPaymentViewController : ControllerBase
-    {
-        [HttpGet("success")]
-        public IActionResult Success(
-            decimal outSum,
-            int invId,
-            string signatureValue,
-            [FromQuery(Name = "Shp_login")] string login,
-            [FromQuery(Name = "Shp_name")] string name,
-            [FromQuery(Name = "Shp_email")] string email,
-            [FromQuery(Name = "Shp_oplata")] string payed)
-            =>
-                Ok(@$"
-        Payment successfully completed! 
-        Sum: {outSum}, 
-        InvoiceID : {invId}, 
-        Signature: {signatureValue}, 
-        Login: {login},
-        Payed count: {payed},
-        Name: {HttpUtility.UrlDecode(name)},
-        We send invoice to your email: {HttpUtility.UrlDecode(email)}");
+namespace Robokassa.NET.Example.Controllers;
 
-        [HttpGet("fail")]
-        public IActionResult Fail() => Ok("Payment failed");
-    }
+/// <summary>
+/// Показывает покупателю состояние оплаты при возврате с платёжной страницы.
+/// </summary>
+[Route("shop/paymentResult")]
+public sealed class ResultPaymentViewController(PaymentProcessor paymentProcessor) : ControllerBase
+{
+    /// <summary>
+    /// Показывает, получено ли серверное подтверждение оплаты.
+    /// </summary>
+    [HttpGet("success")]
+    public IActionResult Success(int invId) =>
+        Ok(paymentProcessor.IsPaid(invId) ? "Оплата подтверждена." : "Ожидаем подтверждение оплаты.");
+
+    /// <summary>
+    /// Показывает сообщение при возврате со страницы неуспешной оплаты.
+    /// </summary>
+    [HttpGet("fail")]
+    public IActionResult Fail() => Ok("Оплата не завершена.");
 }

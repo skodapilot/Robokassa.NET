@@ -9,7 +9,10 @@ namespace Robokassa.NET.Models
     {
         private const string CustomFieldPrefix = "Shp_";
         private List<KeyValuePair<string, string>> _values = new List<KeyValuePair<string, string>>();
-        public List<KeyValuePair<string, string>> GetParameters => _values.OrderBy(x => x.Key).ToList();
+        /// <summary>
+        /// Возвращает параметры в порядке ключей для расчёта подписи.
+        /// </summary>
+        public List<KeyValuePair<string, string>> GetParameters => _values.OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
 
         public void Add(string shpKey, string shpValue)
         {

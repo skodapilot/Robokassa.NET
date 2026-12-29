@@ -1,38 +1,56 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Web;
-using Newtonsoft.Json;
+using System.Security.Cryptography;
+using System.Text;
 using Robokassa.NET.Exceptions;
 
 namespace Robokassa.NET
 {
+    /// <summary>
+    /// Проверяет подпись уведомления ResultURL.
+    /// </summary>
     public class RobokassaCallbackValidator : IRobokassaPaymentValidator
     {
         private readonly string _secondPassword;
 
+        /// <summary>
+        /// Создаёт проверку подписи с паролем № 2 магазина.
+        /// </summary>
+        public RobokassaCallbackValidator(string password2)
+        {
+            if (string.IsNullOrWhiteSpace(password2))
+                throw new ArgumentException("Robokassa password 2 is not configured.", nameof(password2));
 
-        public RobokassaCallbackValidator(string password2) => _secondPassword = password2;
+            _secondPassword = password2;
+        }
 
+        /// <inheritdoc />
         public void CheckResult(string sumString, int invId, string signatureValue,
             params KeyValuePair<string, string>[] shpParams)
         {
-            if (invId == 0)
-                throw new InvalidCallbackRequest(JsonConvert.SerializeObject(new
-                {
-                    sumString, invId, signatureValue
-                }));
-            string
-                outSummStr = sumString,
-                outInvIdStr = invId.ToString(),
-                srcBase = $"{outSummStr}:{outInvIdStr}:{_secondPassword}" + ":" + string.Join(":",
-                    shpParams.OrderBy(x=>x.Key)
-                        .Select(x => $"{x.Key}={x.Value}"));
-            
+            if (invId <= 0 || string.IsNullOrWhiteSpace(sumString))
+                throw new InvalidCallbackRequest("OutSum or InvId is missing or invalid.");
 
-            var srcMd5Hash = Md5HashService.GenerateMd5Hash(srcBase);
+            var invoiceId = invId.ToString(CultureInfo.InvariantCulture);
+            var signatureParts = new List<string> { sumString, invoiceId, _secondPassword };
 
-            if (!signatureValue.ToLower().Equals(srcMd5Hash))
-                throw new InvalidSignatureException(signatureValue, srcMd5Hash);
+            if (shpParams != null)
+            {
+                signatureParts.AddRange(shpParams
+                    .OrderBy(parameter => parameter.Key, StringComparer.Ordinal)
+                    .Select(parameter => $"{parameter.Key}={parameter.Value}"));
+            }
+
+            var expected = Md5HashService.GenerateMd5Hash(string.Join(":", signatureParts));
+            if (signatureValue?.Length != expected.Length ||
+                !CryptographicOperations.FixedTimeEquals(
+                    Encoding.ASCII.GetBytes(expected),
+                    Encoding.ASCII.GetBytes(signatureValue.ToLowerInvariant())))
+            {
+                throw new InvalidSignatureException();
+            }
         }
     }
 }

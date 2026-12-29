@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using Robokassa.NET.Enums;
 using Robokassa.NET.Exceptions;
 
 namespace Robokassa.NET
@@ -14,16 +15,25 @@ namespace Robokassa.NET
     public class RobokassaCallbackValidator : IRobokassaPaymentValidator
     {
         private readonly string _secondPassword;
+        private readonly RobokassaHashAlgorithm _hashAlgorithm;
 
         /// <summary>
         /// Создаёт проверку подписи с паролем № 2 магазина.
         /// </summary>
-        public RobokassaCallbackValidator(string password2)
+        public RobokassaCallbackValidator(string password2) : this(password2, RobokassaHashAlgorithm.Md5)
+        {
+        }
+
+        /// <summary>
+        /// Создаёт проверку подписи с паролем № 2 и алгоритмом из настроек магазина.
+        /// </summary>
+        public RobokassaCallbackValidator(string password2, RobokassaHashAlgorithm hashAlgorithm)
         {
             if (string.IsNullOrWhiteSpace(password2))
                 throw new ArgumentException("Robokassa password 2 is not configured.", nameof(password2));
 
             _secondPassword = password2;
+            _hashAlgorithm = hashAlgorithm;
         }
 
         /// <inheritdoc />
@@ -43,7 +53,7 @@ namespace Robokassa.NET
                     .Select(parameter => $"{parameter.Key}={parameter.Value}"));
             }
 
-            var expected = Md5HashService.GenerateMd5Hash(string.Join(":", signatureParts));
+            var expected = RobokassaSignatureHash.Compute(string.Join(":", signatureParts), _hashAlgorithm);
             if (signatureValue?.Length != expected.Length ||
                 !CryptographicOperations.FixedTimeEquals(
                     Encoding.ASCII.GetBytes(expected),

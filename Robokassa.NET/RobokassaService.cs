@@ -1,91 +1,94 @@
+using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Web;
-using Newtonsoft.Json;
 using Robokassa.NET.Models;
 
 namespace Robokassa.NET
 {
-    public class RobokassaService : IRobokassaService
+    /// <summary>
+    /// Формирует подписанную ссылку или POST-форму для оплаты.
+    /// </summary>
+    public class RobokassaService : IRobokassaService, IRobokassaPaymentFormService
     {
+        private const string PaymentEndpoint = "https://auth.robokassa.ru/Merchant/Index.aspx";
+
         private readonly RobokassaOptions _options;
         private readonly bool _isTestEnv;
 
-
+        /// <summary>
+        /// Создаёт сервис запуска оплаты для магазина и выбранного режима.
+        /// </summary>
         public RobokassaService(RobokassaOptions options, bool isTestEnv)
         {
+            _options = options ?? throw new ArgumentNullException(nameof(options));
             _isTestEnv = isTestEnv;
-            _options = options;
         }
 
-
-        public PaymentUrl GenerateAuthLink(
-            decimal totalAmount,
-            int invoiceId,
-            RobokassaReceiptRequest receipt,
-            CustomShpParameters customShpParameters)
+        /// <inheritdoc />
+        public PaymentUrl GenerateAuthLink(decimal totalAmount, int invoiceId,
+            RobokassaReceiptRequest receipt, CustomShpParameters customShpParameters)
         {
-            var receiptEncodedJson = receipt?.ToString();
-
-            var customFieldsLine = customShpParameters?.ToString();
-
-            var amountStr = totalAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-            
-            var invoiceIdStr = invoiceId.ToString();
-
-            var signatureValue =
-                Md5HashService
-                    .GenerateMd5Hash(
-                        PrepareMd5SumString(amountStr, invoiceIdStr, receiptEncodedJson, customFieldsLine));
-
-            return new PaymentUrl(BuildPaymentLink(invoiceIdStr, amountStr, signatureValue, receiptEncodedJson,
-                customShpParameters));
+            var fields = BuildPaymentFields(totalAmount, invoiceId, receipt, customShpParameters, "MrchLogin", "isTest");
+            var query = string.Join("&", fields.Select(field =>
+                $"{HttpUtility.UrlEncode(field.Key)}={HttpUtility.UrlEncode(field.Value)}"));
+            return new PaymentUrl($"{PaymentEndpoint}?{query}");
         }
 
-        private string BuildPaymentLink(string invoiceId, string amount, string signature, string receiptEncodedJson,
-            CustomShpParameters customShpParameters)
+        /// <inheritdoc />
+        public PaymentForm GeneratePaymentForm(decimal totalAmount, int invoiceId,
+            RobokassaReceiptRequest receipt = null, CustomShpParameters shpParameters = null)
         {
-            const string host = "https://auth.robokassa.ru/Merchant/Index.aspx?";
-
-            var parameters = new Collection<string>();
-
-            if (_isTestEnv)
-                parameters.Add("isTest=1");
-
-            parameters.Add("MrchLogin=" + _options.ShopName);
-            parameters.Add("InvId=" + invoiceId);
-            parameters.Add("OutSum=" + amount);
-
-            if (!string.IsNullOrEmpty(receiptEncodedJson))
-                parameters.Add("Receipt=" + HttpUtility.UrlEncode(receiptEncodedJson));
-
-            customShpParameters?
-                .GetParameters?
-                .ForEach(parameter =>
-                    parameters.Add($"{parameter.Key}={HttpUtility.UrlEncode(HttpUtility.UrlEncode(parameter.Value))}"));
-
-            parameters.Add("SignatureValue=" + signature);
-            parameters.Add("Culture=ru");
-
-            var url = host + string.Join("&", parameters);
-            return url;
-        }
-
-        private string PrepareMd5SumString(string amount, string invoiceId, string receiptEncodedJson,
-            string customParameters)
-        {
-            var str = string.Join(":", new List<string>
+            if (receipt != null &&
+                (receipt.Items == null || receipt.Items.Count == 0 || receipt.TotalPrice != totalAmount ||
+                 decimal.Round(totalAmount, 2) != totalAmount))
             {
-                _options.ShopName,
-                amount,
-                invoiceId,
-                receiptEncodedJson,
-                _options.Password1,
-                customParameters
-            }.Where(x => x != null));
+                throw new ArgumentException("The receipt must contain items and match the payment total.", nameof(receipt));
+            }
 
-            return str;
+            return new PaymentForm(PaymentEndpoint,
+                BuildPaymentFields(totalAmount, invoiceId, receipt, shpParameters, "MerchantLogin", "IsTest"));
+        }
+
+        private List<KeyValuePair<string, string>> BuildPaymentFields(decimal totalAmount, int invoiceId,
+            RobokassaReceiptRequest receipt, CustomShpParameters shpParameters, string shopField, string testField)
+        {
+            var amount = totalAmount.ToString("0.00", CultureInfo.InvariantCulture);
+            var invoice = invoiceId.ToString(CultureInfo.InvariantCulture);
+            var signedParts = new List<string> { _options.ShopName, amount, invoice };
+
+            var fields = new List<KeyValuePair<string, string>>();
+            if (_isTestEnv)
+                fields.Add(new KeyValuePair<string, string>(testField, "1"));
+
+            fields.Add(new KeyValuePair<string, string>(shopField, _options.ShopName));
+            fields.Add(new KeyValuePair<string, string>("InvId", invoice));
+            fields.Add(new KeyValuePair<string, string>("OutSum", amount));
+
+            if (receipt != null)
+            {
+                var encodedReceipt = receipt.ToString();
+                signedParts.Add(encodedReceipt);
+                fields.Add(new KeyValuePair<string, string>("Receipt", encodedReceipt));
+            }
+
+            signedParts.Add(_options.Password1);
+            if (shpParameters != null)
+            {
+                foreach (var parameter in shpParameters.GetParameters)
+                {
+                    var value = HttpUtility.UrlEncode(parameter.Value);
+                    fields.Add(new KeyValuePair<string, string>(parameter.Key, value));
+                    signedParts.Add($"{parameter.Key}={value}");
+                }
+            }
+
+            var signature = RobokassaSignatureHash.Compute(string.Join(":", signedParts), _options.HashAlgorithm);
+            fields.Add(new KeyValuePair<string, string>("SignatureValue", signature));
+            fields.Add(new KeyValuePair<string, string>("Culture", "ru"));
+
+            return fields;
         }
     }
 }

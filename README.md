@@ -102,20 +102,3 @@ dotnet test Robokassa.NET.sln
 
 Тесты проверяют подписи, сериализацию чека, форму ASP.NET Core, обработку уведомлений и запросы возвратов. Они используют локальный RSA-сертификат и подставной HTTP-обработчик для Refund API.
 
-### Публикация на NuGet
-
-Отправка нового тега `v1.2.0` или `v1.2.0-rc.1` запускает [workflow публикации](https://github.com/skodapilot/Robokassa.NET/actions/workflows/publish_nuget.yml). GitHub Actions собирает решение, прогоняет тесты и упаковывает библиотеку с версией из тега. Задание публикации получает временный ключ через OIDC для окружения `release`.
-
-Перед первым автоматическим выпуском настройте [Trusted Publishing на NuGet.org](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) под владельцем пакета.
-
-| Поле | Значение |
-| --- | --- |
-| Владелец политики | `skodapilot` |
-| Владелец репозитория | `skodapilot` |
-| Репозиторий | `Robokassa.NET` |
-| Файл workflow | `publish_nuget.yml` |
-| Окружение | `release` |
-| Шаблон ID пакета | `skodapilot.Robokassa.NET` |
-| Область действия | Публикация новых версий существующего пакета |
-
-NuGet.org отклонит загрузку, если версия из тега уже опубликована.
